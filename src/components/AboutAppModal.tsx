@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { 
   Info, RefreshCw, CheckCircle2, AlertCircle, 
   ExternalLink, Calendar, GitCommit, X, Sparkles, ShieldCheck 
@@ -213,7 +214,15 @@ export default function AboutAppModal({ isOpen, onClose, updateState }: AboutApp
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-900/90 border-t border-slate-800 flex justify-end">
+        <div className="p-4 bg-slate-900/90 border-t border-slate-800 flex items-center justify-between">
+          <Link
+            to="/changelog"
+            onClick={onClose}
+            className="text-xs text-slate-400 hover:text-emerald-400 flex items-center gap-1.5 transition-colors font-medium"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Buka Halaman Update Log</span>
+          </Link>
           <button
             onClick={onClose}
             className="btn-secondary text-xs px-5 py-2"

@@ -9,6 +9,7 @@ import { subscribeUpdate, getUpdateState, UpdateState } from '../services/update
 import PWAInstallModal from './PWAInstallModal';
 import UpdateModal from './UpdateModal';
 import AboutAppModal from './AboutAppModal';
+import WhatsNewModal from './WhatsNewModal';
 import { CURRENT_APP_VERSION } from '../version';
 
 interface LayoutProps {
@@ -216,7 +217,7 @@ export default function Layout({ children }: LayoutProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {!isOnline && (
               <span className="badge badge-warning text-[10px] flex items-center gap-1">
                 <WifiOff className="w-3 h-3" /> Offline
@@ -229,6 +230,17 @@ export default function Layout({ children }: LayoutProps) {
             >
               <Download className="w-4 h-4" />
             </button>
+            <Link
+              to="/settings"
+              className={`p-1.5 rounded-lg transition-colors flex items-center justify-center ${
+                location.pathname === '/settings'
+                  ? 'bg-emerald-600/30 text-emerald-400 border border-emerald-500/40'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+              }`}
+              title="Setelan / Pengaturan"
+            >
+              <Settings className="w-4 h-4" />
+            </Link>
           </div>
         </header>
 
@@ -237,7 +249,7 @@ export default function Layout({ children }: LayoutProps) {
           {children}
         </div>
 
-        {/* Mobile Bottom Navigation Bar */}
+        {/* Mobile Bottom Navigation Bar (5 Items: Dashboard, Peminjam, Pinjaman, Pembayaran, Laporan) */}
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#090d16]/95 backdrop-blur-md border-t border-slate-800 flex justify-around py-1.5 px-2 shadow-2xl">
           {navItems.slice(0, 5).map((item) => {
             const isActive = location.pathname === item.path;
@@ -254,15 +266,6 @@ export default function Layout({ children }: LayoutProps) {
               </Link>
             );
           })}
-          <Link
-            to="/settings"
-            className={`flex flex-col items-center justify-center flex-1 py-1 text-[10px] font-medium transition-colors ${
-              location.pathname === '/settings' ? 'text-emerald-400 font-bold' : 'text-slate-400'
-            }`}
-          >
-            <Settings className="w-4 h-4 mb-0.5" />
-            <span>Setelan</span>
-          </Link>
         </nav>
       </main>
 
@@ -283,6 +286,9 @@ export default function Layout({ children }: LayoutProps) {
       <UpdateModal
         updateState={updateState}
       />
+
+      {/* Automatic What's New & Version Changelog Modal */}
+      <WhatsNewModal />
     </div>
   );
 }

@@ -13,6 +13,7 @@ const STORAGE_KEYS = {
   settings: 'dananote_app_settings',
   syncConfig: 'dananote_sync_config',
   initializedFlag: 'dananote_user_initialized',
+  lastSeenChangelogVersion: 'dananote_last_seen_changelog_version',
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -983,3 +984,31 @@ export function seedDemoData(): void {
     notes: 'Pelunasan penuh',
   });
 }
+
+// -------------------------------------------------------------
+// CHANGELOG & VERSION SEEN TRACKING
+// -------------------------------------------------------------
+export function getLastSeenChangelogVersion(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.lastSeenChangelogVersion);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastSeenChangelogVersion(version: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.lastSeenChangelogVersion, version);
+  } catch (e) {
+    console.warn('Could not save last seen changelog version:', e);
+  }
+}
+
+export function getPaymentsByBorrower(borrowerId: string): Payment[] {
+  const loans = getLoansByBorrower(borrowerId);
+  const loanIds = new Set(loans.map((l) => l.id));
+  return getPayments().filter(
+    (p) => p.borrower_id === borrowerId || loanIds.has(p.loan_id)
+  );
+}
+

@@ -1,23 +1,98 @@
+export type ChangeCategory = 'feature' | 'improvement' | 'fix';
+
+export interface ChangeDetail {
+  type: ChangeCategory;
+  title: string;
+  description?: string;
+}
+
 export interface VersionInfo {
   version: string;
   releaseDate: string;
+  tagline?: string;
   minSupportedVersion?: string;
   changelog: {
     title: string;
     items: string[];
   }[];
+  changes?: ChangeDetail[];
   critical?: boolean;
 }
 
 // Versi aplikasi yang sedang berjalan di klien ini
-export const CURRENT_APP_VERSION = '1.1.0';
-export const CURRENT_RELEASE_DATE = '17 Oktober 2026';
+export const CURRENT_APP_VERSION = '1.2.0';
+export const CURRENT_RELEASE_DATE = '2 November 2026';
 
 // Konfigurasi changelog bawaan untuk rilis saat ini dan sebelumnya
 export const APP_CHANGELOG_HISTORY: VersionInfo[] = [
   {
+    version: '1.2.0',
+    releaseDate: '2 November 2026',
+    tagline: 'Pengelompokan Pembayaran Hari Ini & Peningkatan Tampilan Peminjam',
+    changes: [
+      {
+        type: 'feature',
+        title: 'Pengelompokan Pembayaran Hari Ini',
+        description: 'Pemisahan otomatis peminjam Belum Bayar di bagian atas dan Sudah Bayar di bagian bawah berdasarkan transaksi hari ini.'
+      },
+      {
+        type: 'improvement',
+        title: 'Tampilan Nama Peminjam Lebih Jelas',
+        description: 'Ukuran font nama peminjam diperbesar, tidak terpotong (wrap ke baris berikutnya), serta penghapusan badge pinjaman aktif agar kartu lebih rapi.'
+      },
+      {
+        type: 'improvement',
+        title: 'Reorganisasi Navigasi & Setelan di Header',
+        description: 'Tombol Setelan dipindahkan ke pojok kanan atas header aplikasi, menjadikan navigasi bawah lebih ringkas dan lapang dengan 5 menu utama.'
+      },
+      {
+        type: 'feature',
+        title: 'Halaman What\'s New & Catatan Pembaruan',
+        description: 'Halaman log pembaruan lengkap dengan badge kategori perubahan dan notifikasi otomatis saat aplikasi diperbarui.'
+      }
+    ],
+    changelog: [
+      {
+        title: 'Fitur Baru: Pengelompokan Pembayaran Hari Ini',
+        items: [
+          'Peminjam yang belum bayar hari ini otomatis dikelompokkan di bagian atas.',
+          'Peminjam yang sudah membayar hari ini dikelompokkan di bagian bawah dengan badge hijau.',
+          'Input nominal pembayaran di kartu langsung di-reset setelah pembayaran berhasil dicatat.'
+        ]
+      },
+      {
+        title: 'Peningkatan UI: Tampilan Nama Peminjam & Navigasi',
+        items: [
+          'Nama peminjam diperbesar (text-lg font-bold) dan bisa turun ke baris berikutnya tanpa terpotong.',
+          'Badge pinjaman aktif dihapus; kartu hanya menampilkan badge Tabungan dan Lunas.',
+          'Tombol Setelan dipindahkan ke pojok kanan atas header di samping tombol pasang/unduh.'
+        ]
+      },
+      {
+        title: 'Fitur Baru: Halaman What\'s New & Update Log',
+        items: [
+          'Halaman khusus untuk melihat riwayat perubahan setiap versi aplikasi.',
+          'Notifikasi pop-up otomatis saat pertama kali membuka aplikasi setelah update.'
+        ]
+      }
+    ]
+  },
+  {
     version: '1.1.0',
     releaseDate: '17 Oktober 2026',
+    tagline: 'Sistem Pembaruan Otomatis & Penyempurnaan PWA',
+    changes: [
+      {
+        type: 'feature',
+        title: 'Sistem Pembaruan Otomatis (Update System)',
+        description: 'Pendeteksian versi baru otomatis saat online dan modal notifikasi pembaruan modern.'
+      },
+      {
+        type: 'improvement',
+        title: 'Penyempurnaan PWA & Pengaturan',
+        description: 'Pemisahan status PWA terpasang vs browser dan pembersihan cache otomatis.'
+      }
+    ],
     changelog: [
       {
         title: 'Fitur Sistem Pembaruan Otomatis (Update System)',
@@ -41,6 +116,14 @@ export const APP_CHANGELOG_HISTORY: VersionInfo[] = [
   {
     version: '1.0.0',
     releaseDate: '10 Oktober 2026',
+    tagline: 'Rilis Perdana DanaNote',
+    changes: [
+      {
+        type: 'feature',
+        title: 'Rilis Perdana DanaNote',
+        description: 'Pencatatan pinjaman, bunga bunga dinamis, tabungan peminjam, dan cetak kuitansi.'
+      }
+    ],
     changelog: [
       {
         title: 'Rilis Perdana DanaNote',
@@ -54,7 +137,7 @@ export const APP_CHANGELOG_HISTORY: VersionInfo[] = [
   }
 ];
 
-// Helper perbandingan versi semver (misal "1.1.0" vs "1.0.0")
+// Helper perbandingan versi semver (misal "1.2.0" vs "1.1.0")
 export function compareVersions(v1: string, v2: string): number {
   const clean1 = v1.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
   const clean2 = v2.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);

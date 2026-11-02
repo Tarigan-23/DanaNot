@@ -1,24 +1,29 @@
 {
-  "version": "1.1.0",
-  "releaseDate": "17 Oktober 2026",
+  "version": "1.2.0",
+  "releaseDate": "2 November 2026",
   "minSupportedVersion": "1.0.0",
   "critical": false,
   "changelog": [
     {
-      "title": "Sistem Pembaruan Otomatis (Update System)",
+      "title": "Pengelompokan Pembayaran Hari Ini",
       "items": [
-        "Pendeteksian versi baru otomatis saat online & hemat bandwidth.",
-        "Modal notifikasi update modern dengan opsi Update Sekarang dan Tunda.",
-        "Pembersihan cache aset dan aktivasi Service Worker baru yang aman.",
-        "Menu 'Tentang Aplikasi & Versi' lengkap dengan tombol Cek Pembaruan manual.",
-        "Jaminan 100% data peminjam, pinjaman, dan tabungan tetap aman di IndexedDB/LocalStorage."
+        "Pemisahan otomatis peminjam Belum Bayar (di atas) dan Sudah Bayar (di bawah) berdasarkan input pembayaran hari ini.",
+        "Badge indikator jumlah peminjam yang belum bayar dan sudah bayar.",
+        "Reset otomatis input pembayaran di kartu setelah pembayaran berhasil dicatat."
       ]
     },
     {
-      "title": "Penyempurnaan PWA & Pengaturan",
+      "title": "Penyempurnaan Tampilan Peminjam & Navigasi",
       "items": [
-        "Status PWA terpasang vs browser web dengan panduan instalasi lengkap.",
-        "Pemisahan header cache Vercel agar file versi selalu segar dan tidak terjebak cache."
+        "Ukuran font nama peminjam diperbesar dan tidak terpotong (wrap text).",
+        "Penghapusan badge pinjaman aktif agar kartu peminjam lebih bersih dan ringkas.",
+        "Tombol Setelan dipindahkan ke pojok kanan atas header aplikasi."
+      ]
+    },
+    {
+      "title": "Fitur What's New & Catatan Pembaruan",
+      "items": [
+        "Halaman log pembaruan dan notifikasi update otomatis saat membuka aplikasi."
       ]
     }
   ]

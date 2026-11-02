@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { 
   Settings as SettingsIcon, Download, Upload, Database, RefreshCw, 
   Trash2, Cloud, Wifi, WifiOff, CheckCircle2, 
-  AlertCircle, Smartphone, Percent, PiggyBank, Save
+  AlertCircle, Smartphone, Percent, PiggyBank, Save, Sparkles
 } from 'lucide-react';
 import { 
   getBorrowers, getLoans, getPayments, getSavingsTransactions, createBackup, 
@@ -14,6 +15,7 @@ import { exportToJSONFile } from '../utils';
 import { isAppInstalled } from '../services/pwa';
 import PWAInstallModal from '../components/PWAInstallModal';
 import AboutAppModal from '../components/AboutAppModal';
+import WhatsNewModal from '../components/WhatsNewModal';
 import { CURRENT_APP_VERSION, CURRENT_RELEASE_DATE } from '../version';
 import { subscribeUpdate, getUpdateState, UpdateState } from '../services/updateService';
 
@@ -278,7 +280,7 @@ export default function Settings() {
         <div className="flex items-center justify-between border-b border-slate-700 pb-3">
           <div className="flex items-center gap-2 font-semibold text-white text-sm">
             <RefreshCw className="w-5 h-5 text-emerald-400" />
-            <h3>Versi Aplikasi & Pembaruan Otomatis</h3>
+            <h3>Versi Aplikasi & Catatan Pembaruan</h3>
           </div>
           <span className="badge badge-success text-[11px]">v{CURRENT_APP_VERSION}</span>
         </div>
@@ -294,12 +296,20 @@ export default function Settings() {
               Sistem update otomatis mendeteksi rilis baru saat online dan mengisolasi data pengguna tanpa reset.
             </p>
           </div>
-          <button
-            onClick={() => setShowAboutModal(true)}
-            className="btn-secondary text-xs flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <RefreshCw className="w-3.5 h-3.5 text-emerald-400" /> Periksa Pembaruan & Changelog
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/changelog"
+              className="btn-primary text-xs flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> What's New & Log Pembaruan
+            </Link>
+            <button
+              onClick={() => setShowAboutModal(true)}
+              className="btn-secondary text-xs flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-emerald-400" /> Cek Update & Sistem
+            </button>
+          </div>
         </div>
       </div>
 

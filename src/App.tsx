@@ -8,6 +8,7 @@ import Payments from './pages/Payments';
 import Reports from './pages/Reports';
 import BorrowerDetail from './pages/BorrowerDetail';
 import Settings from './pages/Settings';
+import Changelog from './pages/Changelog';
 import { initializeStorage } from './services/storage';
 import { initUpdateService } from './services/updateService';
 
@@ -37,6 +38,7 @@ function App() {
           <Route path="/payments" element={<Payments />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/changelog" element={<Changelog />} />
         </Routes>
       </Layout>
     </HashRouter>

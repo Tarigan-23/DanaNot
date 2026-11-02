@@ -1,23 +1,25 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { 
-  Plus, Search, Edit2, Trash2, X, Phone, MapPin, 
+import {
+  Plus, Search, Edit2, Trash2, X, Phone, MapPin,
   CreditCard, ChevronRight, UserPlus, CheckCircle2,
-  AlertCircle, ShieldCheck, Tag, Percent, PiggyBank
+  AlertCircle, ShieldCheck, Tag, Percent, PiggyBank,
+  CheckCheck
 } from 'lucide-react';
-import { Borrower, Loan } from '../types';
-import { formatCurrency, calculateLoan, getTodayISO, getNowISO } from '../utils';
-import { 
-  getBorrowers, addBorrower, updateBorrower, deleteBorrower, 
-  getLoansByBorrower, addLoan, addPayment, subscribeDataChanges, 
-  getTotalPaidForLoan, getAppSettings, getBorrowerSavings 
+import { Borrower, Loan, Payment } from '../types';
+import { formatCurrency, calculateLoan, getTodayISO, getNowISO, formatDate } from '../utils';
+import {
+  getBorrowers, addBorrower, updateBorrower, deleteBorrower,
+  getLoansByBorrower, addLoan, addPayment, subscribeDataChanges,
+  getTotalPaidForLoan, getAppSettings, getBorrowerSavings, getPayments
 } from '../services/storage';
 
 export default function Borrowers() {
   const [searchParams] = useSearchParams();
   const [borrowers, setBorrowers] = useState<Borrower[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [search, setSearch] = useState('');
-  
+
   // Borrower Modal State
   const [showBorrowerModal, setShowBorrowerModal] = useState(false);
   const [editBorrowerId, setEditBorrowerId] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export default function Borrowers() {
 
   const loadData = () => {
     setBorrowers(getBorrowers());
+    setPayments(getPayments());
   };
 
   useEffect(() => {
@@ -180,7 +183,7 @@ export default function Borrowers() {
         notes: 'Pembayaran cepat dari daftar peminjam',
       });
 
-      // Clear input on success
+      // Clear / reset input value on card immediately upon successful recording
       setQuickPayInputs((prev) => ({ ...prev, [borrowerId]: '' }));
 
       // Show temporary toast notification
@@ -204,6 +207,7 @@ export default function Borrowers() {
     }
   };
 
+  // Filter based on search query
   const filtered = borrowers.filter((b) => {
     const q = search.toLowerCase();
     return (
@@ -214,10 +218,218 @@ export default function Borrowers() {
     );
   });
 
+  // Check today's date in YYYY-MM-DD
+  const todayISO = getNowISO().split('T')[0];
+  const localTodayISO = getTodayISO();
+
+  const isPaymentToday = (paymentDate?: string) => {
+    if (!paymentDate) return false;
+    const dateOnly = paymentDate.split('T')[0];
+    if (dateOnly === todayISO || dateOnly === localTodayISO) return true;
+    try {
+      const d = new Date(paymentDate);
+      if (isNaN(d.getTime())) return false;
+      const now = new Date();
+      return (
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate()
+      );
+    } catch {
+      return false;
+    }
+  };
+
+  // Map borrower items with computed payment, loan, and today's status
+  const borrowerItems = filtered.map((b) => {
+    const borrowerLoans = getLoansByBorrower(b.id);
+    const activeLoans = borrowerLoans.filter((l) => l.status === 'belum_lunas');
+    const totalDue = borrowerLoans.reduce((s, l) => s + (l.total_due || 0), 0);
+    const totalPaid = borrowerLoans.reduce((s, l) => s + getTotalPaidForLoan(l.id), 0);
+    const remaining = Math.max(0, totalDue - totalPaid);
+    const savingsSummary = getBorrowerSavings(b.id);
+
+    const loanIds = new Set(borrowerLoans.map((l) => l.id));
+    const borrowerPayments = payments.filter((p) => p.borrower_id === b.id || loanIds.has(p.loan_id));
+    const todayPayments = borrowerPayments.filter((p) => isPaymentToday(p.payment_date));
+    const hasPaidToday = todayPayments.length > 0;
+    const totalPaidToday = todayPayments.reduce((s, p) => s + (p.amount || 0), 0);
+
+    return {
+      borrower: b,
+      borrowerLoans,
+      activeLoans,
+      totalDue,
+      totalPaid,
+      remaining,
+      savingsSummary,
+      hasPaidToday,
+      totalPaidToday,
+    };
+  });
+
+  // Group A: Belum Bayar Hari Ini (Tampil di bagian ATAS)
+  // Prioritaskan yang masih memiliki sisa tagihan > 0
+  const unpaidToday = borrowerItems
+    .filter((item) => !item.hasPaidToday)
+    .sort((a, b) => {
+      if (a.remaining > 0 && b.remaining === 0) return -1;
+      if (a.remaining === 0 && b.remaining > 0) return 1;
+      return a.borrower.name.localeCompare(b.borrower.name);
+    });
+
+  // Group B: Sudah Bayar Hari Ini (Tampil di bagian BAWAH)
+  const paidToday = borrowerItems
+    .filter((item) => item.hasPaidToday)
+    .sort((a, b) => a.borrower.name.localeCompare(b.borrower.name));
+
   const previewPrincipal = principal && Number(principal) > 0 ? Number(principal) : 0;
   const previewFee = Math.round((previewPrincipal * (Number(interestRate) || 0)) / 100);
   const previewDue = previewPrincipal + previewFee;
   const previewSavings = Math.round((previewPrincipal * (Number(savingsRate) || 0)) / 100);
+
+  // Render Card Component
+  const renderBorrowerCard = (item: (typeof borrowerItems)[0]) => {
+    const { borrower: b, activeLoans, remaining, savingsSummary, hasPaidToday, totalPaidToday } = item;
+    const isSubmittingQuick = !!quickPaySubmitting[b.id];
+    const currentInput = quickPayInputs[b.id] || '';
+
+    return (
+      <div
+        key={b.id}
+        className="card p-4.5 bg-[#1e293b] border-slate-700/80 hover:border-slate-600 transition-all flex flex-col gap-3"
+      >
+        {/* Top Row: Borrower Info & Badges */}
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold flex items-center justify-center flex-shrink-0 text-lg shadow-md mt-0.5">
+              {b.name.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={`/borrowers/${b.id}`}
+                  className="text-lg sm:text-xl font-bold text-white hover:text-emerald-400 break-words leading-snug"
+                >
+                  {b.name}
+                </Link>
+                {activeLoans.length === 0 && (
+                  <span className="badge badge-success text-[10px]">Lunas</span>
+                )}
+                {savingsSummary.currentBalance > 0 && (
+                  <span className="badge badge-success text-[10px] flex items-center gap-1">
+                    <PiggyBank className="w-3 h-3" /> Tabungan: {formatCurrency(savingsSummary.currentBalance)}
+                  </span>
+                )}
+                {hasPaidToday && (
+                  <span className="badge badge-success text-[10px] flex items-center gap-1 bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" /> Sudah Bayar Hari Ini {totalPaidToday > 0 ? `(${formatCurrency(totalPaidToday)})` : ''}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs text-slate-400 mt-1">
+                {b.phone && (
+                  <span className="flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 text-emerald-400" /> {b.phone}
+                  </span>
+                )}
+                {b.address && (
+                  <span className="flex items-center gap-1 break-words">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-400" /> {b.address}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Sisa Tagihan & Action Buttons */}
+          <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 border-slate-700/60 pt-2 sm:pt-0 flex-shrink-0">
+            <div className="text-left sm:text-right">
+              <span className="text-[11px] text-slate-400 block">Sisa Tagihan:</span>
+              <span className={`text-base font-extrabold ${remaining > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                {formatCurrency(remaining)}
+              </span>
+            </div>
+
+            {/* Action buttons Edit / Delete */}
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => handleEdit(b)}
+                className="btn-secondary p-2 text-blue-400 hover:text-blue-300 rounded-lg text-xs"
+                title="Edit Peminjam"
+              >
+                <Edit2 className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setShowDeleteConfirm(b.id)}
+                className="btn-secondary p-2 text-red-400 hover:text-red-300 rounded-lg text-xs"
+                title="Hapus Peminjam"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Row: Direct Payment Input & Action Buttons */}
+        <div className="pt-2 border-t border-slate-700/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative flex-1">
+            <input
+              type="number"
+              placeholder={remaining === 0 ? "Pinjaman lunas" : "Masukkan nominal pembayaran tunai (Rp)..."}
+              value={currentInput}
+              onChange={(e) =>
+                setQuickPayInputs({ ...quickPayInputs, [b.id]: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  handleQuickPayment(b.id, b.name, activeLoans, remaining);
+                }
+              }}
+              disabled={remaining === 0 || isSubmittingQuick}
+              className="input-field text-xs py-2 bg-slate-900/80 border-slate-700 placeholder:text-slate-500 disabled:opacity-40"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleQuickPayment(b.id, b.name, activeLoans, remaining)}
+              disabled={!currentInput || Number(currentInput) <= 0 || remaining === 0 || isSubmittingQuick}
+              className="btn-primary text-xs py-2 px-3.5 flex-1 sm:flex-initial flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              {isSubmittingQuick ? 'Menyimpan...' : 'Catat Pembayaran'}
+            </button>
+
+            <Link
+              to={`/borrowers/${b.id}`}
+              className="btn-secondary text-xs py-2 px-3.5 flex items-center justify-center gap-1 whitespace-nowrap text-slate-200"
+            >
+              Detail & Tabungan <ChevronRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        {/* Notification toast if any for this card */}
+        {notification && notification.id === b.id && (
+          <div
+            className={`p-2.5 rounded-lg text-xs flex items-center gap-2 animate-in fade-in duration-200 ${
+              notification.success
+                ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/80'
+                : 'bg-red-950/70 text-red-300 border border-red-800/80'
+            }`}
+          >
+            {notification.success ? (
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+            ) : (
+              <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-400" />
+            )}
+            <span>{notification.text}</span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -226,7 +438,7 @@ export default function Borrowers() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Data Peminjam</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Kelola profil peminjam, pantau saldo tabungan, dan catat pembayaran langsung dari kartu peminjam
+            Kelola profil peminjam, pantau status pembayaran hari ini, dan catat angsuran langsung dari kartu peminjam
           </p>
         </div>
         <button
@@ -252,157 +464,71 @@ export default function Borrowers() {
         />
       </div>
 
-      {/* Borrowers Cards List */}
-      <div className="space-y-3.5">
-        {filtered.length === 0 ? (
-          <div className="card p-12 text-center text-slate-500 text-xs">
-            {search ? 'Tidak ada peminjam yang sesuai dengan pencarian.' : 'Belum ada data peminjam. Silakan tambahkan peminjam baru.'}
-          </div>
-        ) : (
-          filtered.map((b) => {
-            const borrowerLoans = getLoansByBorrower(b.id);
-            const activeLoans = borrowerLoans.filter((l) => l.status === 'belum_lunas');
-            const totalDue = borrowerLoans.reduce((s, l) => s + (l.total_due || 0), 0);
-            const totalPaid = borrowerLoans.reduce((s, l) => s + getTotalPaidForLoan(l.id), 0);
-            const remaining = Math.max(0, totalDue - totalPaid);
-            const savingsSummary = getBorrowerSavings(b.id);
-            const isSubmittingQuick = !!quickPaySubmitting[b.id];
-            const currentInput = quickPayInputs[b.id] || '';
-
-            return (
-              <div
-                key={b.id}
-                className="card p-4.5 bg-[#1e293b] border-slate-700/80 hover:border-slate-600 transition-all flex flex-col gap-3"
-              >
-                {/* Top Row: Borrower Info & Badges */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold flex items-center justify-center flex-shrink-0 text-base shadow-md">
-                      {b.name.charAt(0).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <Link to={`/borrowers/${b.id}`} className="text-base font-bold text-white hover:text-emerald-400 truncate">
-                          {b.name}
-                        </Link>
-                        {activeLoans.length > 0 ? (
-                          <span className="badge badge-warning text-[10px]">
-                            {activeLoans.length} Pinjaman Aktif
-                          </span>
-                        ) : (
-                          <span className="badge badge-success text-[10px]">Lunas</span>
-                        )}
-                        {savingsSummary.currentBalance > 0 && (
-                          <span className="badge badge-success text-[10px] flex items-center gap-1">
-                            <PiggyBank className="w-3 h-3" /> Tabungan: {formatCurrency(savingsSummary.currentBalance)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs text-slate-400 mt-0.5">
-                        {b.phone && (
-                          <span className="flex items-center gap-1">
-                            <Phone className="w-3.5 h-3.5 text-emerald-400" /> {b.phone}
-                          </span>
-                        )}
-                        {b.address && (
-                          <span className="flex items-center gap-1 truncate max-w-xs">
-                            <MapPin className="w-3.5 h-3.5 text-emerald-400" /> {b.address}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Sisa Tagihan & Tabungan Indicator */}
-                  <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 border-slate-700/60 pt-2 sm:pt-0">
-                    <div className="text-left sm:text-right">
-                      <span className="text-[11px] text-slate-400 block">Sisa Tagihan:</span>
-                      <span className={`text-base font-extrabold ${remaining > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
-                        {formatCurrency(remaining)}
-                      </span>
-                    </div>
-
-                    {/* Action buttons Edit / Delete */}
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleEdit(b)}
-                        className="btn-secondary p-2 text-blue-400 hover:text-blue-300 rounded-lg text-xs"
-                        title="Edit Peminjam"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => setShowDeleteConfirm(b.id)}
-                        className="btn-secondary p-2 text-red-400 hover:text-red-300 rounded-lg text-xs"
-                        title="Hapus Peminjam"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bottom Row: Direct Payment Input & Action Buttons */}
-                <div className="pt-2 border-t border-slate-700/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <div className="relative flex-1">
-                    <input
-                      type="number"
-                      placeholder="Masukkan nominal pembayaran tunai (Rp)..."
-                      value={currentInput}
-                      onChange={(e) =>
-                        setQuickPayInputs({ ...quickPayInputs, [b.id]: e.target.value })
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          handleQuickPayment(b.id, b.name, activeLoans, remaining);
-                        }
-                      }}
-                      disabled={remaining === 0 || isSubmittingQuick}
-                      className="input-field text-xs py-2 bg-slate-900/80 border-slate-700 placeholder:text-slate-500 disabled:opacity-40"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleQuickPayment(b.id, b.name, activeLoans, remaining)}
-                      disabled={!currentInput || Number(currentInput) <= 0 || remaining === 0 || isSubmittingQuick}
-                      className="btn-primary text-xs py-2 px-3.5 flex-1 sm:flex-initial flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-40"
-                    >
-                      <CreditCard className="w-3.5 h-3.5" />
-                      {isSubmittingQuick ? 'Menyimpan...' : 'Catat Pembayaran'}
-                    </button>
-
-                    <Link
-                      to={`/borrowers/${b.id}`}
-                      className="btn-secondary text-xs py-2 px-3.5 flex items-center justify-center gap-1 whitespace-nowrap text-slate-200"
-                    >
-                      Detail & Tabungan <ChevronRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Notification toast if any for this card */}
-                {notification && notification.id === b.id && (
-                  <div
-                    className={`p-2.5 rounded-lg text-xs flex items-center gap-2 animate-in fade-in duration-200 ${
-                      notification.success
-                        ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/80'
-                        : 'bg-red-950/70 text-red-300 border border-red-800/80'
-                    }`}
-                  >
-                    {notification.success ? (
-                      <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 flex-shrink-0 text-red-400" />
-                    )}
-                    <span>{notification.text}</span>
-                  </div>
-                )}
+      {/* Borrowers Lists with Grouping by Payment Status Today */}
+      {filtered.length === 0 ? (
+        <div className="card p-12 text-center text-slate-500 text-xs">
+          {search ? `Tidak ada peminjam yang sesuai dengan pencarian "${search}".` : 'Belum ada data peminjam. Silakan tambahkan peminjam baru.'}
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {/* Section 1: Belum Bayar Hari Ini (Tampil di bagian ATAS) */}
+          <section className="space-y-3.5">
+            <div className="flex items-center justify-between pb-2.5 border-b border-amber-500/20">
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                <h2 className="text-sm font-bold text-amber-400 uppercase tracking-wider flex items-center gap-2">
+                  Belum Bayar Hari Ini
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  {unpaidToday.length}
+                </span>
               </div>
-            );
-          })
-        )}
-      </div>
+              <span className="text-[11px] text-slate-400 hidden sm:inline">
+                Prioritas Penagihan Hari Ini
+              </span>
+            </div>
+
+            {unpaidToday.length === 0 ? (
+              <div className="card p-6 text-center bg-slate-900/40 border-slate-800 text-slate-400 text-xs flex flex-col items-center justify-center gap-1.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                <span>Semua peminjam sudah menyelesaikan pembayaran hari ini! 🎉</span>
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {unpaidToday.map(renderBorrowerCard)}
+              </div>
+            )}
+          </section>
+
+          {/* Section 2: Sudah Bayar Hari Ini (Tampil di bagian BAWAH) */}
+          <section className="space-y-3.5">
+            <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/20">
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                <h2 className="text-sm font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+                  Sudah Bayar Hari Ini
+                </h2>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  {paidToday.length}
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400 hidden sm:inline">
+                Selesai Dicatat Hari Ini
+              </span>
+            </div>
+
+            {paidToday.length === 0 ? (
+              <div className="card p-6 text-center bg-slate-900/40 border-slate-800 text-slate-400 text-xs">
+                Belum ada pembayaran yang tercatat pada hari ini ({formatDate(getNowISO())}).
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {paidToday.map(renderBorrowerCard)}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       {/* Add / Edit Borrower Modal */}
       {showBorrowerModal && (
