@@ -3,15 +3,17 @@ import { Link } from 'react-router-dom';
 import { 
   Settings as SettingsIcon, Download, Upload, Database, RefreshCw, 
   Trash2, Cloud, Wifi, WifiOff, CheckCircle2, 
-  AlertCircle, Smartphone, Percent, PiggyBank, Save, Sparkles
+  AlertCircle, Smartphone, Percent, PiggyBank, Save, Sparkles,
+  ShieldCheck, AlertTriangle, FileJson, X
 } from 'lucide-react';
 import { 
   getBorrowers, getLoans, getPayments, getSavingsTransactions, createBackup, 
-  restoreBackup, clearAllData, seedDemoData, getSyncConfig, 
-  saveSyncConfig, getAppSettings, updateAppSettings 
+  restoreBackup, inspectBackupFile, getOverdueBorrowers, clearAllData, seedDemoData, 
+  getSyncConfig, saveSyncConfig, getAppSettings, updateAppSettings 
 } from '../services/storage';
 import { syncToCloud, testCloudConnection } from '../services/sync';
-import { exportToJSONFile } from '../utils';
+import { exportToJSONFile, formatDateTime } from '../utils';
+import { BackupValidationResult, RestoreIntegrityReport } from '../types';
 import { isAppInstalled } from '../services/pwa';
 import PWAInstallModal from '../components/PWAInstallModal';
 import AboutAppModal from '../components/AboutAppModal';
@@ -21,6 +23,7 @@ import { subscribeUpdate, getUpdateState, UpdateState } from '../services/update
 
 export default function Settings() {
   const [borrowersCount, setBorrowersCount] = useState(0);
+  const [overdueCount, setOverdueCount] = useState(0);
   const [loansCount, setLoansCount] = useState(0);
   const [paymentsCount, setPaymentsCount] = useState(0);
   const [savingsCount, setSavingsCount] = useState(0);
@@ -43,7 +46,16 @@ export default function Settings() {
 
   // Restore & Reset state
   const [restoreMode, setRestoreMode] = useState<'replace' | 'merge'>('replace');
-  const [restoreStatus, setRestoreStatus] = useState<{ success: boolean; text: string } | null>(null);
+  const [restoreStatus, setRestoreStatus] = useState<{
+    success: boolean;
+    text: string;
+    integrity?: RestoreIntegrityReport;
+  } | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<{
+    rawJson: any;
+    validation: BackupValidationResult;
+  } | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -70,6 +82,7 @@ export default function Settings() {
 
   const refreshCounts = () => {
     setBorrowersCount(getBorrowers().length);
+    setOverdueCount(getOverdueBorrowers().length);
     setLoansCount(getLoans().length);
     setPaymentsCount(getPayments().length);
     setSavingsCount(getSavingsTransactions().length);
@@ -91,7 +104,7 @@ export default function Settings() {
 
   const handleBackupDownload = () => {
     const backup = createBackup();
-    exportToJSONFile(backup, 'dananote_cadangan_lengkap');
+    exportToJSONFile(backup, `dananote_cadangan_v${CURRENT_APP_VERSION}`);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -99,28 +112,43 @@ export default function Settings() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = async (event) => {
+    reader.onload = (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
-        const result = await restoreBackup(json, restoreMode);
-        if (result.success) {
-          setRestoreStatus({
-            success: true,
-            text: `Berhasil memulihkan ${result.counts.borrowers} peminjam, ${result.counts.loans} pinjaman, ${result.counts.payments} pembayaran, dan ${result.counts.savings} mutasi tabungan.`,
-          });
-          refreshCounts();
-          const cur = getAppSettings();
-          setInterestRate(cur.defaultInterestRate);
-          setSavingsRate(cur.defaultSavingsRate);
-        } else {
-          setRestoreStatus({ success: false, text: result.message });
-        }
+        const validation = inspectBackupFile(json, file.name);
+        setPendingRestore({ rawJson: json, validation });
+        setRestoreStatus(null);
       } catch (err: any) {
         setRestoreStatus({ success: false, text: 'File cadangan JSON rusak atau format salah.' });
       }
     };
     reader.readAsText(file);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore || !pendingRestore.validation.isValid || isRestoring) return;
+    setIsRestoring(true);
+    try {
+      const result = await restoreBackup(pendingRestore.rawJson, restoreMode);
+      if (result.success) {
+        setRestoreStatus({
+          success: true,
+          text: `${result.message} Dipulihkan: ${result.counts.borrowers} peminjam (${result.counts.overdue} tunggakan 3 bulan), ${result.counts.loans} pinjaman, ${result.counts.payments} pembayaran, dan ${result.counts.savings} mutasi tabungan.`,
+          integrity: result.integrity,
+        });
+        refreshCounts();
+        const cur = getAppSettings();
+        setInterestRate(cur.defaultInterestRate);
+        setSavingsRate(cur.defaultSavingsRate);
+        setPendingRestore(null);
+      } else {
+        setRestoreStatus({ success: false, text: result.message });
+        setPendingRestore(null);
+      }
+    } finally {
+      setIsRestoring(false);
+    }
   };
 
   const handleClearDatabase = async () => {
@@ -327,10 +355,14 @@ export default function Settings() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
           <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/60">
             <span className="text-xs text-slate-400 block">Total Peminjam</span>
             <span className="text-xl font-bold text-emerald-400">{borrowersCount}</span>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-900/60 border border-red-900/40">
+            <span className="text-xs text-slate-400 block">Tunggakan 3 Bln</span>
+            <span className="text-xl font-bold text-red-400">{overdueCount}</span>
           </div>
           <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/60">
             <span className="text-xs text-slate-400 block">Total Pinjaman</span>
@@ -340,7 +372,7 @@ export default function Settings() {
             <span className="text-xs text-slate-400 block">Transaksi Bayar</span>
             <span className="text-xl font-bold text-teal-400">{paymentsCount}</span>
           </div>
-          <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/60">
+          <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/60 col-span-2 sm:col-span-1">
             <span className="text-xs text-slate-400 block">Mutasi Tabungan</span>
             <span className="text-xl font-bold text-purple-400">{savingsCount}</span>
           </div>
@@ -422,14 +454,35 @@ export default function Settings() {
 
         {restoreStatus && (
           <div
-            className={`p-3 rounded-lg text-xs flex items-center gap-2 ${
+            className={`p-3.5 rounded-xl text-xs space-y-2 ${
               restoreStatus.success
                 ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/80'
                 : 'bg-red-950/70 text-red-300 border border-red-800/80'
             }`}
           >
-            {restoreStatus.success ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 flex-shrink-0" />}
-            <span>{restoreStatus.text}</span>
+            <div className="flex items-start gap-2">
+              {restoreStatus.success ? (
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              )}
+              <span className="font-medium leading-relaxed">{restoreStatus.text}</span>
+            </div>
+
+            {restoreStatus.integrity && (
+              <div className="pt-2 border-t border-emerald-800/50 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1 text-emerald-200/90">
+                <span className="flex items-center gap-1 font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  Validasi Integritas: {restoreStatus.integrity.isConsistent ? '100% Konsisten' : 'Perlu Pemeriksaan'}
+                </span>
+                <span>Aktif: <strong>{restoreStatus.integrity.borrowersByStatus.active}</strong></span>
+                <span>Tunggakan 3 Bln: <strong>{restoreStatus.integrity.borrowersByStatus.overdue_3_months}</strong></span>
+                <span>Lunas: <strong>{restoreStatus.integrity.borrowersByStatus.paid_off}</strong></span>
+                {restoreStatus.integrity.migratedFromLegacy && (
+                  <span className="badge badge-warning text-[10px]">Dimigrasi dari versi lama</span>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -529,6 +582,143 @@ export default function Settings() {
           </div>
         )}
       </div>
+
+      {/* Pre-Restore Validation & Confirmation Modal */}
+      {pendingRestore && (
+        <div className="modal-overlay" onClick={() => !isRestoring && setPendingRestore(null)}>
+          <div className="modal-content max-w-lg w-full bg-[#1e293b] border-slate-700" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-950/80 border border-blue-700/60 flex items-center justify-center text-blue-400">
+                  <FileJson className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-white">Validasi & Konfirmasi Restore</h2>
+                  <p className="text-[11px] text-slate-400">
+                    Mode: <strong className="text-emerald-400">{restoreMode === 'replace' ? 'Ganti Seluruh Data' : 'Gabungkan (Merge)'}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => !isRestoring && setPendingRestore(null)}
+                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {/* Metadata File Backup */}
+              <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">Nama File Backup:</span>
+                  <span className="font-mono font-semibold text-white truncate max-w-[240px]">
+                    {pendingRestore.validation.fileName}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">Tanggal Backup:</span>
+                  <span className="font-semibold text-slate-200">
+                    {pendingRestore.validation.exportedAt !== '-'
+                      ? formatDateTime(pendingRestore.validation.exportedAt)
+                      : 'Tidak tercatat'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-400">Versi Aplikasi Backup:</span>
+                  <span className="badge badge-success text-[10px] font-bold">
+                    v{pendingRestore.validation.appVersion} (Skema v{pendingRestore.validation.schemaVersion})
+                  </span>
+                </div>
+              </div>
+
+              {/* Counts Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-center">
+                <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
+                  <span className="text-[11px] text-slate-400 block">Data Peminjam</span>
+                  <span className="text-base font-extrabold text-emerald-400">
+                    {pendingRestore.validation.counts.borrowers}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
+                  <span className="text-[11px] text-slate-400 block">Data Pinjaman</span>
+                  <span className="text-base font-extrabold text-blue-400">
+                    {pendingRestore.validation.counts.loans}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
+                  <span className="text-[11px] text-slate-400 block">Transaksi Bayar</span>
+                  <span className="text-base font-extrabold text-teal-400">
+                    {pendingRestore.validation.counts.payments}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900/60 border border-slate-800">
+                  <span className="text-[11px] text-slate-400 block">Data Tabungan</span>
+                  <span className="text-base font-extrabold text-purple-400">
+                    {pendingRestore.validation.counts.savings}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-red-950/30 border border-red-800/40 col-span-2 sm:col-span-2">
+                  <span className="text-[11px] text-red-300 block">Data Tunggakan 3 Bulan</span>
+                  <span className="text-base font-extrabold text-red-400">
+                    {pendingRestore.validation.counts.overdueBorrowers} Peminjam
+                  </span>
+                  <span className="text-[10px] text-slate-400 block">
+                    (Aktif: {pendingRestore.validation.counts.activeBorrowers} • Lunas: {pendingRestore.validation.counts.paidOffBorrowers})
+                  </span>
+                </div>
+              </div>
+
+              {/* Errors */}
+              {pendingRestore.validation.errors.length > 0 && (
+                <div className="p-3 rounded-xl bg-red-950/60 border border-red-800 text-red-300 space-y-1">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4" /> Validasi Gagal
+                  </p>
+                  {pendingRestore.validation.errors.map((err, i) => (
+                    <p key={i} className="text-[11px]">{err}</p>
+                  ))}
+                </div>
+              )}
+
+              {/* Migration / Warnings */}
+              {pendingRestore.validation.warnings.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-200 space-y-1">
+                  <p className="font-bold flex items-center gap-1.5 text-amber-300">
+                    <AlertTriangle className="w-4 h-4" /> Informasi Migrasi & Validasi
+                  </p>
+                  {pendingRestore.validation.warnings.map((w, i) => (
+                    <p key={i} className="text-[11px] leading-relaxed">{w}</p>
+                  ))}
+                </div>
+              )}
+
+              <div className="p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-800/40 flex items-center gap-2 text-[11px] text-emerald-300">
+                <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                <span>Jika proses pemulihan gagal, data yang ada saat ini tidak akan tertimpa atau terhapus.</span>
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-5 pt-3 border-t border-slate-700">
+              <button
+                onClick={handleConfirmRestore}
+                disabled={!pendingRestore.validation.isValid || isRestoring}
+                className="btn-primary flex-1 text-xs flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {isRestoring ? 'Memulihkan...' : 'Konfirmasi & Pulihkan Data'}
+              </button>
+              <button
+                onClick={() => setPendingRestore(null)}
+                disabled={isRestoring}
+                className="btn-secondary text-xs px-4"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Clear Database Confirmation Modal */}
       {showClearConfirm && (

@@ -2,10 +2,11 @@ import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, Users, FileText, CreditCard, BarChart3, 
-  Menu, X, Wallet, Settings, Download, Wifi, WifiOff
+  Menu, X, Wallet, Settings, Download, Wifi, WifiOff, AlertTriangle
 } from 'lucide-react';
 import { subscribePWAInstall } from '../services/pwa';
 import { subscribeUpdate, getUpdateState, UpdateState } from '../services/updateService';
+import { getOverdueBorrowers, subscribeDataChanges } from '../services/storage';
 import PWAInstallModal from './PWAInstallModal';
 import UpdateModal from './UpdateModal';
 import AboutAppModal from './AboutAppModal';
@@ -16,13 +17,22 @@ interface LayoutProps {
   children: React.ReactNode;
 }
 
-const navItems = [
+const sidebarNavItems = [
+  { path: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { path: '/borrowers', label: 'Peminjam', icon: Users },
+  { path: '/overdue', label: 'Tunggakan 3 Bulan', icon: AlertTriangle },
+  { path: '/loans', label: 'Pinjaman', icon: FileText },
+  { path: '/payments', label: 'Pembayaran', icon: CreditCard },
+  { path: '/reports', label: 'Laporan', icon: BarChart3 },
+  { path: '/settings', label: 'Pengaturan', icon: Settings },
+];
+
+const bottomNavItems = [
   { path: '/', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/borrowers', label: 'Peminjam', icon: Users },
   { path: '/loans', label: 'Pinjaman', icon: FileText },
   { path: '/payments', label: 'Pembayaran', icon: CreditCard },
   { path: '/reports', label: 'Laporan', icon: BarChart3 },
-  { path: '/settings', label: 'Pengaturan', icon: Settings },
 ];
 
 export default function Layout({ children }: LayoutProps) {
@@ -32,6 +42,7 @@ export default function Layout({ children }: LayoutProps) {
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [updateState, setUpdateState] = useState<UpdateState>(getUpdateState());
+  const [overdueCount, setOverdueCount] = useState<number>(() => getOverdueBorrowers().length);
   const location = useLocation();
 
   useEffect(() => {
@@ -42,12 +53,14 @@ export default function Layout({ children }: LayoutProps) {
 
     const unsubPWA = subscribePWAInstall((can) => setCanInstall(can));
     const unsubUpdate = subscribeUpdate((state) => setUpdateState(state));
+    const unsubData = subscribeDataChanges(() => setOverdueCount(getOverdueBorrowers().length));
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       unsubPWA();
       unsubUpdate();
+      unsubData();
     };
   }, []);
 
@@ -84,20 +97,36 @@ export default function Layout({ children }: LayoutProps) {
         
         {/* Navigation Items */}
         <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
-          {navItems.map((item) => {
+          {sidebarNavItems.map((item) => {
             const isActive = location.pathname === item.path;
+            const isOverdue = item.path === '/overdue';
             return (
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  isActive 
-                    ? 'bg-emerald-600 text-white font-semibold shadow-md shadow-emerald-950/40' 
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                  isActive
+                    ? isOverdue
+                      ? 'bg-red-600 text-white font-semibold shadow-md shadow-red-950/40'
+                      : 'bg-emerald-600 text-white font-semibold shadow-md shadow-emerald-950/40'
+                    : isOverdue && overdueCount > 0
+                    ? 'text-red-300 hover:bg-red-950/40 hover:text-red-200'
                     : 'text-slate-400 hover:bg-slate-800 hover:text-white'
                 }`}
               >
-                <item.icon className="w-4 h-4" />
-                {item.label}
+                <span className="flex items-center gap-3">
+                  <item.icon className="w-4 h-4" />
+                  {item.label}
+                </span>
+                {isOverdue && overdueCount > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      isActive ? 'bg-white/20 text-white' : 'bg-red-500/20 text-red-300 border border-red-500/40'
+                    }`}
+                  >
+                    {overdueCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -154,21 +183,37 @@ export default function Layout({ children }: LayoutProps) {
             </div>
 
             <nav className="flex-1 px-3 py-4 space-y-1.5 overflow-y-auto">
-              {navItems.map((item) => {
+              {sidebarNavItems.map((item) => {
                 const isActive = location.pathname === item.path;
+                const isOverdue = item.path === '/overdue';
                 return (
                   <Link
                     key={item.path}
                     to={item.path}
                     onClick={() => setSidebarOpen(false)}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                      isActive 
-                        ? 'bg-emerald-600 text-white font-semibold' 
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                      isActive
+                        ? isOverdue
+                          ? 'bg-red-600 text-white font-semibold'
+                          : 'bg-emerald-600 text-white font-semibold'
+                        : isOverdue && overdueCount > 0
+                        ? 'text-red-300 hover:bg-red-950/40 hover:text-red-200'
                         : 'text-slate-400 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
-                    <item.icon className="w-4 h-4" />
-                    {item.label}
+                    <span className="flex items-center gap-3">
+                      <item.icon className="w-4 h-4" />
+                      {item.label}
+                    </span>
+                    {isOverdue && overdueCount > 0 && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          isActive ? 'bg-white/20 text-white' : 'bg-red-500/20 text-red-300 border border-red-500/40'
+                        }`}
+                      >
+                        {overdueCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -251,7 +296,7 @@ export default function Layout({ children }: LayoutProps) {
 
         {/* Mobile Bottom Navigation Bar (5 Items: Dashboard, Peminjam, Pinjaman, Pembayaran, Laporan) */}
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#090d16]/95 backdrop-blur-md border-t border-slate-800 flex justify-around py-1.5 px-2 shadow-2xl">
-          {navItems.slice(0, 5).map((item) => {
+          {bottomNavItems.map((item) => {
             const isActive = location.pathname === item.path;
             return (
               <Link

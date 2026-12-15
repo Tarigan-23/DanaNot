@@ -1,29 +1,28 @@
 {
-  "version": "1.2.0",
-  "releaseDate": "2 November 2026",
+  "version": "1.3.0",
+  "releaseDate": "15 Desember 2026",
   "minSupportedVersion": "1.0.0",
   "critical": false,
   "changelog": [
     {
-      "title": "Pengelompokan Pembayaran Hari Ini",
+      "title": "Fitur Baru — Sistem Tunggakan & Manajemen Peminjam",
       "items": [
-        "Pemisahan otomatis peminjam Belum Bayar (di atas) dan Sudah Bayar (di bawah) berdasarkan input pembayaran hari ini.",
-        "Badge indikator jumlah peminjam yang belum bayar dan sudah bayar.",
-        "Reset otomatis input pembayaran di kartu setelah pembayaran berhasil dicatat."
+        "Penambahan halaman Tunggakan 3 Bulan.",
+        "Pengelompokan otomatis peminjam berdasarkan status pembayaran.",
+        "Pemisahan data peminjam aktif, tunggakan, dan lunas.",
+        "Ringkasan total tunggakan yang belum dibayar.",
+        "Pemisahan laporan keuangan peminjam aktif dan tunggakan.",
+        "Perbaikan tampilan kartu peminjam dengan menampilkan nominal pinjaman pokok, bukan saldo tabungan."
       ]
     },
     {
-      "title": "Penyempurnaan Tampilan Peminjam & Navigasi",
+      "title": "Peningkatan Sistem — Backup, Restore & Keamanan Data",
       "items": [
-        "Ukuran font nama peminjam diperbesar dan tidak terpotong (wrap text).",
-        "Penghapusan badge pinjaman aktif agar kartu peminjam lebih bersih dan ringkas.",
-        "Tombol Setelan dipindahkan ke pojok kanan atas header aplikasi."
-      ]
-    },
-    {
-      "title": "Fitur What's New & Catatan Pembaruan",
-      "items": [
-        "Halaman log pembaruan dan notifikasi update otomatis saat membuka aplikasi."
+        "Pembaruan sistem backup untuk mencakup seluruh fitur baru.",
+        "Pembaruan sistem restore untuk memulihkan seluruh data.",
+        "Validasi integritas data setelah proses restore.",
+        "Kompatibilitas backup dari versi sebelumnya.",
+        "Perlindungan data selama proses pembaruan aplikasi."
       ]
     }
   ]

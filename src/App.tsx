@@ -7,9 +7,10 @@ import Loans from './pages/Loans';
 import Payments from './pages/Payments';
 import Reports from './pages/Reports';
 import BorrowerDetail from './pages/BorrowerDetail';
+import OverdueBorrowers from './pages/OverdueBorrowers';
 import Settings from './pages/Settings';
 import Changelog from './pages/Changelog';
-import { initializeStorage } from './services/storage';
+import { initializeStorage, syncBorrowerStatuses } from './services/storage';
 import { initUpdateService } from './services/updateService';
 
 function App() {
@@ -25,6 +26,20 @@ function App() {
       setReady(true);
     });
     initUpdateService();
+
+    // Automatically re-evaluate borrower statuses when user returns to app
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncBorrowerStatuses();
+      }
+    };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+
+    return () => {
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+    };
   }, []);
 
   return (
@@ -34,6 +49,7 @@ function App() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/borrowers" element={<Borrowers />} />
           <Route path="/borrowers/:id" element={<BorrowerDetail />} />
+          <Route path="/overdue" element={<OverdueBorrowers />} />
           <Route path="/loans" element={<Loans />} />
           <Route path="/payments" element={<Payments />} />
           <Route path="/reports" element={<Reports />} />

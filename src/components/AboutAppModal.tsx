@@ -4,7 +4,7 @@ import {
   Info, RefreshCw, CheckCircle2, AlertCircle, 
   ExternalLink, Calendar, GitCommit, X, Sparkles, ShieldCheck 
 } from 'lucide-react';
-import { UpdateState, checkForUpdate, applyAppUpdate } from '../services/updateService';
+import { UpdateState, checkForUpdate, applyAppUpdate, getUpdateState } from '../services/updateService';
 import { CURRENT_APP_VERSION, CURRENT_RELEASE_DATE, APP_CHANGELOG_HISTORY } from '../version';
 
 interface AboutAppModalProps {
@@ -27,9 +27,10 @@ export default function AboutAppModal({ isOpen, onClose, updateState }: AboutApp
     setChecking(false);
 
     if (result.hasUpdate) {
+      const latest = getUpdateState().latestVersion;
       setCheckMessage({
         type: 'info',
-        text: `Versi baru v${updateState.latestVersion} tersedia! Silakan klik Update Sekarang.`
+        text: `Versi baru v${latest} tersedia! Silakan klik Update Sekarang.`
       });
     } else if (result.error) {
       setCheckMessage({
@@ -188,9 +189,11 @@ export default function AboutAppModal({ isOpen, onClose, updateState }: AboutApp
             <div className="space-y-3 text-xs">
               {APP_CHANGELOG_HISTORY.map((hist) => (
                 <div key={hist.version} className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                    <span className="font-bold text-emerald-400">Versi {hist.version}</span>
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-1.5 gap-2">
+                    <span className="font-bold text-emerald-400">
+                      Versi {hist.version}{hist.tagline ? ` – ${hist.tagline}` : ''}
+                    </span>
+                    <span className="text-[11px] text-slate-400 flex items-center gap-1 flex-shrink-0">
                       <Calendar className="w-3 h-3" /> {hist.releaseDate}
                     </span>
                   </div>

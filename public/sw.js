@@ -1,5 +1,5 @@
 // DanaNote Service Worker - Offline First PWA
-const CACHE_NAME = 'dananote-cache-v1.1.0';
+const CACHE_NAME = 'dananote-cache-v1.3.0';
 const STATIC_ASSETS = [
   './',
   './index.html',

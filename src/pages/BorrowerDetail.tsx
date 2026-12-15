@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { 
   ArrowLeft, Phone, MapPin, CreditCard, Printer, 
   Calendar, MessageCircle, PlusCircle, Trash2, Tag, ShieldCheck,
-  PiggyBank, ArrowDownLeft, ArrowUpRight, Percent, AlertCircle
+  PiggyBank, ArrowDownLeft, ArrowUpRight, Percent, AlertCircle, AlertTriangle
 } from 'lucide-react';
 import { Borrower, Loan, Payment, SavingsTransaction, BorrowerSavingsSummary } from '../types';
 import { 
@@ -274,19 +274,23 @@ export default function BorrowerDetail() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate('/borrowers')}
+            onClick={() => navigate(borrower.status === 'overdue_3_months' ? '/overdue' : '/borrowers')}
             className="btn-secondary p-2 rounded-xl"
-            title="Kembali ke Daftar Peminjam"
+            title="Kembali"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-white">{borrower.name}</h1>
               {totalRemaining === 0 ? (
                 <span className="badge badge-success text-xs">Lunas</span>
+              ) : borrower.status === 'overdue_3_months' ? (
+                <span className="badge badge-danger text-xs flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" /> Tunggakan 3 Bulan
+                </span>
               ) : (
-                <span className="badge badge-warning text-xs">Belum Lunas</span>
+                <span className="badge badge-warning text-xs">Aktif • Belum Lunas</span>
               )}
             </div>
             <p className="text-xs text-slate-400 mt-0.5">Rincian profil, saldo tabungan, & riwayat pinjaman</p>
@@ -324,6 +328,19 @@ export default function BorrowerDetail() {
           </button>
         </div>
       </div>
+
+      {/* Overdue Recovery Notice if applicable */}
+      {borrower.status === 'overdue_3_months' && (
+        <div className="p-3.5 rounded-xl bg-red-950/35 border border-red-800/60 flex items-start gap-2.5 text-xs text-red-200">
+          <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <strong className="text-white block">Kategori: Tunggakan 3 Bulan</strong>
+            <span className="text-red-200/80 text-[11px]">
+              Peminjam ini belum melakukan pembayaran selama 3 bulan berturut-turut sehingga dipisahkan dari ringkasan Peminjam Aktif. Mencatat pembayaran baru akan secara otomatis mengembalikan peminjam ini ke daftar Peminjam Aktif (atau Lunas jika dibayar penuh).
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Borrower Profile Card */}
       <div className="card p-5 bg-[#1e293b] border-slate-700/80">

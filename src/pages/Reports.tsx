@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { 
   Download, Printer, FileText, Filter, RotateCcw, 
   BarChart3, PieChart as PieIcon, Calendar, PiggyBank,
-  TrendingUp, Users, CheckCircle2, Clock
+  TrendingUp, Users, CheckCircle2, Clock, AlertTriangle, Layers
 } from 'lucide-react';
 import { 
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, 
@@ -12,11 +12,11 @@ import { formatCurrency, formatDate, exportToCSV } from '../utils';
 import { 
   getLoans, getBorrower, getPayments, getLoan, 
   getTotalPaidForLoan, getSavingsTransactions, getBorrowers,
-  subscribeDataChanges 
+  subscribeDataChanges, getDashboardStats, getBorrowerEvaluations
 } from '../services/storage';
 
 type PeriodMode = 'all' | 'daily' | 'monthly' | 'custom';
-type ReportType = 'all' | 'unpaid' | 'paid' | 'payments' | 'savings';
+type ReportType = 'all' | 'unpaid' | 'overdue' | 'paid' | 'payments' | 'savings';
 
 export default function Reports() {
   const [periodMode, setPeriodMode] = useState<PeriodMode>('all');
@@ -33,12 +33,17 @@ export default function Reports() {
   const [payments, setPayments] = useState(getPayments());
   const [savingsTxs, setSavingsTxs] = useState(getSavingsTransactions());
   const [borrowers, setBorrowers] = useState(getBorrowers());
+  const [dashboardStats, setDashboardStats] = useState(getDashboardStats());
+  const [borrowerStatusMap, setBorrowerStatusMap] = useState<Map<string, string>>(new Map());
 
   const refreshData = () => {
     setLoans(getLoans());
     setPayments(getPayments());
     setSavingsTxs(getSavingsTransactions());
     setBorrowers(getBorrowers());
+    setDashboardStats(getDashboardStats());
+    const evs = getBorrowerEvaluations();
+    setBorrowerStatusMap(new Map(evs.map((ev) => [ev.borrower.id, ev.status])));
   };
 
   useEffect(() => {
@@ -94,16 +99,19 @@ export default function Reports() {
     .map((l) => {
       const borrower = getBorrower(l.borrower_id);
       const totalPaid = getTotalPaidForLoan(l.id);
+      const borrowerCategory = borrowerStatusMap.get(l.borrower_id) || borrower?.status || 'active';
       return {
         ...l,
         borrower_name: borrower?.name || '-',
         borrower_phone: borrower?.phone,
+        borrower_category: borrowerCategory,
         total_paid: totalPaid,
         remaining: Math.max(0, l.total_due - totalPaid),
       };
     })
     .filter((l) => {
       if (reportType === 'unpaid') return l.status === 'belum_lunas';
+      if (reportType === 'overdue') return l.status === 'belum_lunas' && l.borrower_category === 'overdue_3_months';
       if (reportType === 'paid') return l.status === 'lunas';
       return true;
     });
@@ -208,6 +216,7 @@ export default function Reports() {
     } else {
       const data = filteredLoans.map((l) => ({
         'Nama Peminjam': l.borrower_name,
+        'Kategori Peminjam': l.borrower_category === 'overdue_3_months' ? 'Tunggakan 3 Bulan' : l.borrower_category === 'paid_off' ? 'Lunas' : 'Aktif',
         'Tanggal Pinjam': formatDate(l.loan_date),
         'Pokok Pinjaman (Rp)': l.principal_amount,
         'Persentase Bunga': `${l.interest_rate !== undefined ? l.interest_rate : 20}%`,
@@ -327,6 +336,7 @@ export default function Reports() {
             >
               <option value="all">Semua Data Pinjaman</option>
               <option value="unpaid">Pinjaman Belum Lunas</option>
+              <option value="overdue">Pinjaman Tunggakan 3 Bulan</option>
               <option value="paid">Pinjaman Sudah Lunas</option>
               <option value="payments">Riwayat Pembayaran</option>
               <option value="savings">Mutasi Tabungan Peminjam</option>
@@ -427,6 +437,73 @@ export default function Reports() {
         <span className="flex items-center gap-1.5 text-amber-400 font-semibold">
           <Clock className="w-4 h-4" /> Belum Lunas: {totalUnpaidLoansCount}
         </span>
+      </div>
+
+      {/* Ringkasan Gabungan & Pemisahan Kategori Keuangan (Aktif vs Tunggakan 3 Bulan vs Lunas) */}
+      <div className="card p-5 bg-[#1e293b] border-slate-700/80 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-700 pb-3">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-emerald-400" />
+            <h2 className="font-bold text-sm text-white">Ringkasan Gabungan & Pemisahan Kategori Peminjam</h2>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Rekonsiliasi penuh seluruh portofolio (Aktif + Tunggakan 3 Bulan + Lunas)
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-900/60 border-b border-slate-700">
+              <tr>
+                <th className="text-left p-2.5 font-bold text-slate-400">Kategori Peminjam</th>
+                <th className="text-right p-2.5 font-bold text-slate-400">Peminjam</th>
+                <th className="text-right p-2.5 font-bold text-slate-400">Pokok Pinjaman</th>
+                <th className="text-right p-2.5 font-bold text-slate-400">Total Tagihan</th>
+                <th className="text-right p-2.5 font-bold text-slate-400">Sudah Dibayar</th>
+                <th className="text-right p-2.5 font-bold text-slate-400">Sisa Tagihan</th>
+                <th className="text-right p-2.5 font-bold text-slate-400">Tabungan (Terpisah)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-700/50">
+              <tr>
+                <td className="p-2.5 font-semibold text-emerald-400">1. Peminjam Aktif</td>
+                <td className="p-2.5 text-right text-slate-200">{dashboardStats.active.borrowersCount}</td>
+                <td className="p-2.5 text-right text-slate-200">{formatCurrency(dashboardStats.active.totalPrincipal)}</td>
+                <td className="p-2.5 text-right text-slate-200">{formatCurrency(dashboardStats.active.totalDue)}</td>
+                <td className="p-2.5 text-right text-emerald-400 font-semibold">{formatCurrency(dashboardStats.active.totalPaid)}</td>
+                <td className="p-2.5 text-right text-amber-300 font-bold">{formatCurrency(dashboardStats.active.totalRemaining)}</td>
+                <td className="p-2.5 text-right text-teal-400">{formatCurrency(dashboardStats.active.totalSavingsBalance)}</td>
+              </tr>
+              <tr>
+                <td className="p-2.5 font-semibold text-red-400">2. Tunggakan 3 Bulan</td>
+                <td className="p-2.5 text-right text-slate-200">{dashboardStats.overdue.borrowersCount}</td>
+                <td className="p-2.5 text-right text-slate-200">{formatCurrency(dashboardStats.overdue.totalPrincipal)}</td>
+                <td className="p-2.5 text-right text-slate-200">{formatCurrency(dashboardStats.overdue.totalDue)}</td>
+                <td className="p-2.5 text-right text-emerald-400 font-semibold">{formatCurrency(dashboardStats.overdue.totalPaid)}</td>
+                <td className="p-2.5 text-right text-red-400 font-bold">{formatCurrency(dashboardStats.overdue.totalRemaining)}</td>
+                <td className="p-2.5 text-right text-teal-400">{formatCurrency(dashboardStats.overdue.totalSavingsBalance)}</td>
+              </tr>
+              <tr>
+                <td className="p-2.5 font-semibold text-teal-300">3. Pinjaman Lunas</td>
+                <td className="p-2.5 text-right text-slate-200">{dashboardStats.paidOff.borrowersCount}</td>
+                <td className="p-2.5 text-right text-slate-200">{formatCurrency(dashboardStats.paidOff.totalPrincipal)}</td>
+                <td className="p-2.5 text-right text-slate-200">{formatCurrency(dashboardStats.paidOff.totalDue)}</td>
+                <td className="p-2.5 text-right text-emerald-400 font-semibold">{formatCurrency(dashboardStats.paidOff.totalPaid)}</td>
+                <td className="p-2.5 text-right text-emerald-400 font-bold">{formatCurrency(dashboardStats.paidOff.totalRemaining)}</td>
+                <td className="p-2.5 text-right text-teal-400">{formatCurrency(dashboardStats.paidOff.totalSavingsBalance)}</td>
+              </tr>
+              <tr className="bg-slate-900/70 font-bold border-t-2 border-slate-600">
+                <td className="p-2.5 text-white">TOTAL GABUNGAN (Semua Data)</td>
+                <td className="p-2.5 text-right text-white">{dashboardStats.combined.borrowersCount}</td>
+                <td className="p-2.5 text-right text-white">{formatCurrency(dashboardStats.combined.totalPrincipal)}</td>
+                <td className="p-2.5 text-right text-white">{formatCurrency(dashboardStats.combined.totalDue)}</td>
+                <td className="p-2.5 text-right text-emerald-300">{formatCurrency(dashboardStats.combined.totalPaid)}</td>
+                <td className="p-2.5 text-right text-red-300">{formatCurrency(dashboardStats.combined.totalRemaining)}</td>
+                <td className="p-2.5 text-right text-teal-300">{formatCurrency(dashboardStats.combined.totalSavingsBalance)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Visual Analytics Charts */}
@@ -618,6 +695,8 @@ export default function Reports() {
                 ? 'Rekapitulasi Semua Pinjaman Periode Terpilih'
                 : reportType === 'unpaid'
                 ? 'Rekapitulasi Pinjaman Belum Lunas Periode Terpilih'
+                : reportType === 'overdue'
+                ? 'Rekapitulasi Pinjaman Tunggakan 3 Bulan Periode Terpilih'
                 : 'Rekapitulasi Pinjaman Lunas Periode Terpilih'}{' '}
               ({filteredLoans.length})
             </h2>
@@ -647,7 +726,12 @@ export default function Reports() {
                 ) : (
                   filteredLoans.map((l) => (
                     <tr key={l.id} className="table-row">
-                      <td className="p-3 font-bold text-white">{l.borrower_name}</td>
+                      <td className="p-3 font-bold text-white">
+                        <div>{l.borrower_name}</div>
+                        {l.borrower_category === 'overdue_3_months' && (
+                          <span className="text-[10px] text-red-400 font-medium">Tunggakan 3 Bulan</span>
+                        )}
+                      </td>
                       <td className="p-3 text-slate-300">{formatDate(l.loan_date)}</td>
                       <td className="p-3 text-right font-medium text-slate-200">{formatCurrency(l.principal_amount)}</td>
                       <td className="p-3 text-right font-semibold text-purple-400">

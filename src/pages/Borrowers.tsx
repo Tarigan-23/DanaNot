@@ -1,24 +1,27 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Plus, Search, Edit2, Trash2, X, Phone, MapPin,
+  Search, Edit2, Trash2, X, Phone, MapPin,
   CreditCard, ChevronRight, UserPlus, CheckCircle2,
-  AlertCircle, ShieldCheck, Tag, Percent, PiggyBank,
-  CheckCheck
+  AlertCircle, Percent, PiggyBank, AlertTriangle, ArrowRight, Wallet
 } from 'lucide-react';
 import { Borrower, Loan, Payment } from '../types';
-import { formatCurrency, calculateLoan, getTodayISO, getNowISO, formatDate } from '../utils';
+import { formatCurrency, getTodayISO, getNowISO, formatDate } from '../utils';
 import {
-  getBorrowers, addBorrower, updateBorrower, deleteBorrower,
-  getLoansByBorrower, addLoan, addPayment, subscribeDataChanges,
-  getTotalPaidForLoan, getAppSettings, getBorrowerSavings, getPayments
+  addBorrower, updateBorrower, deleteBorrower,
+  addLoan, addPayment, subscribeDataChanges,
+  getAppSettings, getPayments, getBorrowerEvaluations, syncBorrowerStatuses
 } from '../services/storage';
+import { BorrowerEvaluation } from '../services/overdue';
+
+type BorrowerTab = 'active' | 'paid_off';
 
 export default function Borrowers() {
-  const [searchParams] = useSearchParams();
-  const [borrowers, setBorrowers] = useState<Borrower[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [evaluations, setEvaluations] = useState<BorrowerEvaluation[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [search, setSearch] = useState('');
+  const [activeTab, setActiveTab] = useState<BorrowerTab>('active');
 
   // Borrower Modal State
   const [showBorrowerModal, setShowBorrowerModal] = useState(false);
@@ -45,11 +48,12 @@ export default function Borrowers() {
   const [notification, setNotification] = useState<{ id: string; success: boolean; text: string } | null>(null);
 
   const loadData = () => {
-    setBorrowers(getBorrowers());
+    setEvaluations(getBorrowerEvaluations());
     setPayments(getPayments());
   };
 
   useEffect(() => {
+    syncBorrowerStatuses();
     loadData();
     const settings = getAppSettings();
     setInterestRate(settings.defaultInterestRate);
@@ -63,6 +67,12 @@ export default function Borrowers() {
     if (searchParams.get('action') === 'add') {
       resetBorrowerForm();
       setShowBorrowerModal(true);
+    }
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'paid_off') {
+      setActiveTab('paid_off');
+    } else if (tabParam === 'active') {
+      setActiveTab('active');
     }
   }, [searchParams]);
 
@@ -167,11 +177,9 @@ export default function Borrowers() {
       }
     }
 
-    // Set submitting flag for this specific card
     setQuickPaySubmitting((prev) => ({ ...prev, [borrowerId]: true }));
 
     try {
-      // Allocate payment to the first active unpaid loan
       const targetLoan = activeLoans[0];
 
       addPayment({
@@ -183,10 +191,9 @@ export default function Borrowers() {
         notes: 'Pembayaran cepat dari daftar peminjam',
       });
 
-      // Clear / reset input value on card immediately upon successful recording
+      // Reset input field immediately on success
       setQuickPayInputs((prev) => ({ ...prev, [borrowerId]: '' }));
 
-      // Show temporary toast notification
       setNotification({
         id: borrowerId,
         success: true,
@@ -206,17 +213,6 @@ export default function Borrowers() {
       setQuickPaySubmitting((prev) => ({ ...prev, [borrowerId]: false }));
     }
   };
-
-  // Filter based on search query
-  const filtered = borrowers.filter((b) => {
-    const q = search.toLowerCase();
-    return (
-      b.name.toLowerCase().includes(q) ||
-      (b.phone || '').includes(q) ||
-      (b.address || '').toLowerCase().includes(q) ||
-      (b.nik_identity || '').includes(q)
-    );
-  });
 
   // Check today's date in YYYY-MM-DD
   const todayISO = getNowISO().split('T')[0];
@@ -240,37 +236,51 @@ export default function Borrowers() {
     }
   };
 
-  // Map borrower items with computed payment, loan, and today's status
-  const borrowerItems = filtered.map((b) => {
-    const borrowerLoans = getLoansByBorrower(b.id);
-    const activeLoans = borrowerLoans.filter((l) => l.status === 'belum_lunas');
-    const totalDue = borrowerLoans.reduce((s, l) => s + (l.total_due || 0), 0);
-    const totalPaid = borrowerLoans.reduce((s, l) => s + getTotalPaidForLoan(l.id), 0);
-    const remaining = Math.max(0, totalDue - totalPaid);
-    const savingsSummary = getBorrowerSavings(b.id);
+  // Partition borrowers into active, overdue_3_months, paid_off
+  const activeBorrowersAll = evaluations.filter((ev) => ev.status === 'active');
+  const paidOffBorrowersAll = evaluations.filter((ev) => ev.status === 'paid_off');
+  const overdueBorrowersAll = evaluations.filter((ev) => ev.status === 'overdue_3_months');
 
-    const loanIds = new Set(borrowerLoans.map((l) => l.id));
-    const borrowerPayments = payments.filter((p) => p.borrower_id === b.id || loanIds.has(p.loan_id));
-    const todayPayments = borrowerPayments.filter((p) => isPaymentToday(p.payment_date));
+  // Filter by search
+  const matchesSearch = (ev: BorrowerEvaluation) => {
+    const q = search.toLowerCase();
+    const b = ev.borrower;
+    return (
+      b.name.toLowerCase().includes(q) ||
+      (b.phone || '').includes(q) ||
+      (b.address || '').toLowerCase().includes(q) ||
+      (b.nik_identity || '').includes(q)
+    );
+  };
+
+  const filteredActive = activeBorrowersAll.filter(matchesSearch);
+  const filteredPaidOff = paidOffBorrowersAll.filter(matchesSearch);
+  const matchedOverdueSearchCount = search.trim() ? overdueBorrowersAll.filter(matchesSearch).length : 0;
+
+  // Map today's payment status for active borrowers
+  const enrichWithTodayStatus = (ev: BorrowerEvaluation) => {
+    const todayPayments = ev.payments.filter((p) => isPaymentToday(p.payment_date));
     const hasPaidToday = todayPayments.length > 0;
     const totalPaidToday = todayPayments.reduce((s, p) => s + (p.amount || 0), 0);
+    // Display unpaid principal for active borrowers; total historical principal for paid-off borrowers
+    const displayPrincipal = ev.unpaidLoans.length > 0 ? ev.unpaidPrincipal : ev.totalPrincipal;
 
     return {
-      borrower: b,
-      borrowerLoans,
-      activeLoans,
-      totalDue,
-      totalPaid,
-      remaining,
-      savingsSummary,
+      ev,
+      borrower: ev.borrower,
+      activeLoans: ev.unpaidLoans.map((ld) => ld.loan),
+      displayPrincipal,
+      remaining: ev.totalRemaining,
       hasPaidToday,
       totalPaidToday,
     };
-  });
+  };
+
+  const activeItems = filteredActive.map(enrichWithTodayStatus);
+  const paidOffItems = filteredPaidOff.map(enrichWithTodayStatus);
 
   // Group A: Belum Bayar Hari Ini (Tampil di bagian ATAS)
-  // Prioritaskan yang masih memiliki sisa tagihan > 0
-  const unpaidToday = borrowerItems
+  const unpaidToday = activeItems
     .filter((item) => !item.hasPaidToday)
     .sort((a, b) => {
       if (a.remaining > 0 && b.remaining === 0) return -1;
@@ -279,7 +289,7 @@ export default function Borrowers() {
     });
 
   // Group B: Sudah Bayar Hari Ini (Tampil di bagian BAWAH)
-  const paidToday = borrowerItems
+  const paidToday = activeItems
     .filter((item) => item.hasPaidToday)
     .sort((a, b) => a.borrower.name.localeCompare(b.borrower.name));
 
@@ -288,18 +298,19 @@ export default function Borrowers() {
   const previewDue = previewPrincipal + previewFee;
   const previewSavings = Math.round((previewPrincipal * (Number(savingsRate) || 0)) / 100);
 
-  // Render Card Component
-  const renderBorrowerCard = (item: (typeof borrowerItems)[0]) => {
-    const { borrower: b, activeLoans, remaining, savingsSummary, hasPaidToday, totalPaidToday } = item;
+  // Render Borrower Card (Displays Pinjaman Pokok & Sisa Tagihan clearly, NO savings badge)
+  const renderBorrowerCard = (item: ReturnType<typeof enrichWithTodayStatus>) => {
+    const { ev, borrower: b, activeLoans, displayPrincipal, remaining, hasPaidToday, totalPaidToday } = item;
     const isSubmittingQuick = !!quickPaySubmitting[b.id];
     const currentInput = quickPayInputs[b.id] || '';
+    const isPaidOff = ev.status === 'paid_off' || (ev.loans.length > 0 && remaining === 0);
 
     return (
       <div
         key={b.id}
         className="card p-4.5 bg-[#1e293b] border-slate-700/80 hover:border-slate-600 transition-all flex flex-col gap-3"
       >
-        {/* Top Row: Borrower Info & Badges */}
+        {/* Top Row: Borrower Identity & Principal / Remaining Figures */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-bold flex items-center justify-center flex-shrink-0 text-lg shadow-md mt-0.5">
@@ -313,13 +324,8 @@ export default function Borrowers() {
                 >
                   {b.name}
                 </Link>
-                {activeLoans.length === 0 && (
+                {isPaidOff && (
                   <span className="badge badge-success text-[10px]">Lunas</span>
-                )}
-                {savingsSummary.currentBalance > 0 && (
-                  <span className="badge badge-success text-[10px] flex items-center gap-1">
-                    <PiggyBank className="w-3 h-3" /> Tabungan: {formatCurrency(savingsSummary.currentBalance)}
-                  </span>
                 )}
                 {hasPaidToday && (
                   <span className="badge badge-success text-[10px] flex items-center gap-1 bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
@@ -342,13 +348,24 @@ export default function Borrowers() {
             </div>
           </div>
 
-          {/* Sisa Tagihan & Action Buttons */}
-          <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 border-slate-700/60 pt-2 sm:pt-0 flex-shrink-0">
-            <div className="text-left sm:text-right">
-              <span className="text-[11px] text-slate-400 block">Sisa Tagihan:</span>
-              <span className={`text-base font-extrabold ${remaining > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
-                {formatCurrency(remaining)}
-              </span>
+          {/* Pinjaman Pokok, Sisa Tagihan, & Action Buttons */}
+          <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-5 border-t sm:border-t-0 border-slate-700/60 pt-2.5 sm:pt-0 flex-shrink-0">
+            <div className="flex items-center gap-4 sm:gap-5">
+              <div className="text-left sm:text-right">
+                <span className="text-[11px] text-slate-400 flex items-center sm:justify-end gap-1">
+                  <Wallet className="w-3 h-3 text-blue-400" /> Pinjaman Pokok:
+                </span>
+                <span className="text-sm sm:text-base font-bold text-slate-100 block">
+                  {formatCurrency(displayPrincipal)}
+                </span>
+              </div>
+
+              <div className="text-left sm:text-right">
+                <span className="text-[11px] text-slate-400 block">Sisa Tagihan:</span>
+                <span className={`text-sm sm:text-base font-extrabold block ${remaining > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                  {formatCurrency(remaining)}
+                </span>
+              </div>
             </div>
 
             {/* Action buttons Edit / Delete */}
@@ -438,7 +455,7 @@ export default function Borrowers() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">Data Peminjam</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Kelola profil peminjam, pantau status pembayaran hari ini, dan catat angsuran langsung dari kartu peminjam
+            Kelola Peminjam Aktif dan Pinjaman Lunas, pantau status pembayaran hari ini, dan catat angsuran langsung dari kartu peminjam
           </p>
         </div>
         <button
@@ -450,6 +467,60 @@ export default function Borrowers() {
         >
           <UserPlus className="w-4 h-4" /> Tambah Peminjam Baru
         </button>
+      </div>
+
+      {/* Category Tabs + Overdue Shortcut Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setActiveTab('active');
+              setSearchParams({});
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 ${
+              activeTab === 'active'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/40'
+                : 'bg-slate-800/80 text-slate-400 hover:text-white'
+            }`}
+          >
+            <span>Peminjam Aktif</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'active' ? 'bg-white/20 text-white' : 'bg-slate-700 text-slate-300'
+            }`}>
+              {activeBorrowersAll.length}
+            </span>
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveTab('paid_off');
+              setSearchParams({ tab: 'paid_off' });
+            }}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 ${
+              activeTab === 'paid_off'
+                ? 'bg-teal-600 text-white shadow-md shadow-teal-950/40'
+                : 'bg-slate-800/80 text-slate-400 hover:text-white'
+            }`}
+          >
+            <span>Pinjaman Lunas</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              activeTab === 'paid_off' ? 'bg-white/20 text-white' : 'bg-slate-700 text-slate-300'
+            }`}>
+              {paidOffBorrowersAll.length}
+            </span>
+          </button>
+        </div>
+
+        {overdueBorrowersAll.length > 0 && (
+          <Link
+            to="/overdue"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-red-950/40 text-red-300 border border-red-800/60 hover:bg-red-950/70 transition-all flex items-center gap-2 self-start sm:self-auto"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
+            <span>Tunggakan 3 Bulan: <strong>{overdueBorrowersAll.length}</strong> Peminjam</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        )}
       </div>
 
       {/* Search Input */}
@@ -464,70 +535,102 @@ export default function Borrowers() {
         />
       </div>
 
-      {/* Borrowers Lists with Grouping by Payment Status Today */}
-      {filtered.length === 0 ? (
-        <div className="card p-12 text-center text-slate-500 text-xs">
-          {search ? `Tidak ada peminjam yang sesuai dengan pencarian "${search}".` : 'Belum ada data peminjam. Silakan tambahkan peminjam baru.'}
+      {/* Search match notice for overdue borrowers */}
+      {matchedOverdueSearchCount > 0 && (
+        <div className="p-3 rounded-xl bg-red-950/30 border border-red-800/50 text-xs text-red-200 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0" />
+            Ditemukan <strong>{matchedOverdueSearchCount}</strong> peminjam yang cocok pada daftar <strong>Tunggakan 3 Bulan</strong>.
+          </span>
+          <Link to="/overdue" className="text-red-300 hover:text-white font-bold underline whitespace-nowrap">
+            Buka Tunggakan 3 Bulan
+          </Link>
         </div>
+      )}
+
+      {/* Tab Content */}
+      {activeTab === 'active' ? (
+        filteredActive.length === 0 ? (
+          <div className="card p-12 text-center text-slate-500 text-xs">
+            {search
+              ? `Tidak ada peminjam aktif yang sesuai dengan pencarian "${search}".`
+              : 'Tidak ada data peminjam aktif saat ini.'}
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {/* Section 1: Belum Bayar Hari Ini (Tampil di bagian ATAS) */}
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between pb-2.5 border-b border-amber-500/20">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                  <h2 className="text-sm font-bold text-amber-400 uppercase tracking-wider flex items-center gap-2">
+                    Belum Bayar Hari Ini
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    {unpaidToday.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400 hidden sm:inline">
+                  Prioritas Penagihan Hari Ini
+                </span>
+              </div>
+
+              {unpaidToday.length === 0 ? (
+                <div className="card p-6 text-center bg-slate-900/40 border-slate-800 text-slate-400 text-xs flex flex-col items-center justify-center gap-1.5">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                  <span>Semua peminjam aktif sudah menyelesaikan pembayaran hari ini!</span>
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {unpaidToday.map(renderBorrowerCard)}
+                </div>
+              )}
+            </section>
+
+            {/* Section 2: Sudah Bayar Hari Ini (Tampil di bagian BAWAH) */}
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/20">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                  <h2 className="text-sm font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+                    Sudah Bayar Hari Ini
+                  </h2>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    {paidToday.length}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400 hidden sm:inline">
+                  Selesai Dicatat Hari Ini
+                </span>
+              </div>
+
+              {paidToday.length === 0 ? (
+                <div className="card p-6 text-center bg-slate-900/40 border-slate-800 text-slate-400 text-xs">
+                  Belum ada pembayaran peminjam aktif yang tercatat pada hari ini ({formatDate(getNowISO())}).
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  {paidToday.map(renderBorrowerCard)}
+                </div>
+              )}
+            </section>
+          </div>
+        )
       ) : (
-        <div className="space-y-8">
-          {/* Section 1: Belum Bayar Hari Ini (Tampil di bagian ATAS) */}
-          <section className="space-y-3.5">
-            <div className="flex items-center justify-between pb-2.5 border-b border-amber-500/20">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
-                <h2 className="text-sm font-bold text-amber-400 uppercase tracking-wider flex items-center gap-2">
-                  Belum Bayar Hari Ini
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                  {unpaidToday.length}
-                </span>
-              </div>
-              <span className="text-[11px] text-slate-400 hidden sm:inline">
-                Prioritas Penagihan Hari Ini
-              </span>
-            </div>
-
-            {unpaidToday.length === 0 ? (
-              <div className="card p-6 text-center bg-slate-900/40 border-slate-800 text-slate-400 text-xs flex flex-col items-center justify-center gap-1.5">
-                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                <span>Semua peminjam sudah menyelesaikan pembayaran hari ini! 🎉</span>
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                {unpaidToday.map(renderBorrowerCard)}
-              </div>
-            )}
-          </section>
-
-          {/* Section 2: Sudah Bayar Hari Ini (Tampil di bagian BAWAH) */}
-          <section className="space-y-3.5">
-            <div className="flex items-center justify-between pb-2.5 border-b border-emerald-500/20">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                <h2 className="text-sm font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
-                  Sudah Bayar Hari Ini
-                </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  {paidToday.length}
-                </span>
-              </div>
-              <span className="text-[11px] text-slate-400 hidden sm:inline">
-                Selesai Dicatat Hari Ini
-              </span>
-            </div>
-
-            {paidToday.length === 0 ? (
-              <div className="card p-6 text-center bg-slate-900/40 border-slate-800 text-slate-400 text-xs">
-                Belum ada pembayaran yang tercatat pada hari ini ({formatDate(getNowISO())}).
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                {paidToday.map(renderBorrowerCard)}
-              </div>
-            )}
-          </section>
-        </div>
+        /* Paid Off Tab */
+        paidOffItems.length === 0 ? (
+          <div className="card p-12 text-center text-slate-500 text-xs">
+            {search
+              ? `Tidak ada peminjam lunas yang sesuai dengan pencarian "${search}".`
+              : 'Belum ada peminjam yang seluruh pinjamannya lunas.'}
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {paidOffItems
+              .sort((a, b) => a.borrower.name.localeCompare(b.borrower.name))
+              .map(renderBorrowerCard)}
+          </div>
+        )
       )}
 
       {/* Add / Edit Borrower Modal */}
